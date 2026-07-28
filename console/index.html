@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Monetization Console</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="header">
+      <h1>Monetization Console</h1>
+      <p class="subtitle">Local console scaffold with imported Airtable client data.</p>
+    </header>
+
+    <main class="main">
+      <nav class="tabs" aria-label="Console tabs">
+        <button class="tab-button active" data-tab="overview" type="button">Overview</button>
+        <button class="tab-button" data-tab="clients" type="button">Clients</button>
+      </nav>
+
+      <section class="tab-panel active" id="tab-overview" role="tabpanel">
+        <h2>Overview</h2>
+        <p>
+          This is a starter Console implementation in this repository. The
+          <strong>Clients</strong> tab is populated from migrated Airtable data in
+          <code>data/clients.json</code>.
+        </p>
+      </section>
+
+      <section class="tab-panel" id="tab-clients" role="tabpanel">
+        <div class="clients-header">
+          <h2>Clients</h2>
+          <p id="clients-meta">Loading client metadata...</p>
+        </div>
+        <div id="clients-state" class="status">Loading clients...</div>
+        <div id="clients-table-wrapper" class="table-wrapper hidden"></div>
+      </section>
+    </main>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>
