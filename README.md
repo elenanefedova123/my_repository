@@ -38,3 +38,11 @@ Optional overrides:
 - `AIRTABLE_TABLE_ID` (default: `tblLw6B5qbecFqDGq`)
 - `AIRTABLE_VIEW_ID` (default: `viw6zUxsHwxDDVXHZ`)
 - `CLIENTS_OUTPUT_PATH` (default: `data/clients.json`)
+
+## Import data from CSV (alternative)
+
+If you already have an Airtable CSV export, convert it directly:
+
+```bash
+python3 scripts/import_clients_csv.py "<path-to-clients-export.csv>" --output data/clients.json
+```
