@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { fetchClients, deleteClient, type Client } from '../data/clients'
+import { fetchClients, deleteClient, importFromAirtable, type Client } from '../data/clients'
 import ClientEditor from './ClientEditor'
 
 const MONEY = (n: number) => '$' + Math.round(n).toLocaleString('en-US')
@@ -15,8 +15,8 @@ function badgeClass(value: string) {
 
 export default function Clients() {
   const [clients, setClients] = useState<Client[]>([])
-  const [source, setSource] = useState<'airtable' | 'sample'>('sample')
   const [loading, setLoading] = useState(true)
+  const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [tier, setTier] = useState('All')
@@ -29,10 +29,7 @@ export default function Clients() {
     setLoading(true)
     setError(null)
     fetchClients()
-      .then((r) => {
-        setClients(r.clients)
-        setSource(r.source)
-      })
+      .then((r) => setClients(r.clients))
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false))
   }, [])
@@ -118,8 +115,8 @@ export default function Clients() {
     const ids = [...selected]
     if (ids.length === 0) return
     const ok = window.confirm(
-      `Delete ${ids.length} client${ids.length > 1 ? 's' : ''}? This removes ` +
-        `${ids.length > 1 ? 'them' : 'it'} from Airtable and cannot be undone.`,
+      `Delete ${ids.length} client${ids.length > 1 ? 's' : ''} from this dashboard? ` +
+        `This does NOT affect Airtable, but it can't be undone here.`,
     )
     if (!ok) return
     setBusy(true)
@@ -135,43 +132,63 @@ export default function Clients() {
     }
   }
 
+  async function importAirtable() {
+    const ok = window.confirm(
+      'Re-import from Airtable? This replaces the dashboard\'s current clients ' +
+        'with a fresh copy from Airtable. Any edits, additions, or deletions you ' +
+        'made here will be overwritten. (Airtable itself is only read, never changed.)',
+    )
+    if (!ok) return
+    setBusy(true)
+    setError(null)
+    setNotice(null)
+    try {
+      const count = await importFromAirtable()
+      setSelected(new Set())
+      setNotice(`Imported ${count} client${count === 1 ? '' : 's'} from Airtable.`)
+      load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="page">
       <header className="page-head">
         <div>
           <h1>Clients</h1>
           <p className="muted">
-            {source === 'airtable'
-              ? `Live from Airtable · ${clients.length} records`
-              : `Sample data · ${clients.length} records`}
+            This dashboard's own copy · {clients.length} records · independent from Airtable
           </p>
         </div>
         <div className="head-actions">
-          <span className={source === 'airtable' ? 'pill live' : 'pill sample'}>
-            {source === 'airtable' ? '● Airtable' : '● Sample data'}
-          </span>
+          <span className="pill live">● Independent copy</span>
+          <button className="btn" onClick={importAirtable} disabled={busy}>
+            ⟳ Import from Airtable
+          </button>
           <button className="btn btn-primary" onClick={openAdd}>
             + Add client
           </button>
         </div>
       </header>
 
+      {notice && <div className="notice-box">{notice}</div>}
+
       {error && (
         <div className="error-box">
           <strong>Something went wrong.</strong>
           <div>{error}</div>
-          <div className="muted">
-            If this mentions a scope or 403, add the <code>data.records:write</code>{' '}
-            scope to your Airtable token, then try again.
-          </div>
         </div>
       )}
 
-      {!error && !loading && source === 'airtable' && clients.length === 0 && (
+      {!error && !loading && clients.length === 0 && (
         <div className="error-box warn">
-          <strong>Connected to Airtable, but the table is empty.</strong>
+          <strong>No clients yet.</strong>
           <div className="muted">
-            Check <code>AIRTABLE_TABLE</code> in <code>.env</code>, or add a client with the button above.
+            Add one with the “+ Add client” button, or pull your existing list in
+            with “⟳ Import from Airtable”.
           </div>
         </div>
       )}

@@ -41,7 +41,7 @@ export type ClientInput = Partial<Pick<
 >>
 
 export type ClientsResponse = {
-  source: 'airtable' | 'sample'
+  source: 'local' | 'airtable' | 'sample'
   clients: Client[]
 }
 
@@ -63,7 +63,7 @@ export async function fetchClients(): Promise<ClientsResponse> {
   return res.json() as Promise<ClientsResponse>
 }
 
-/** Create a new client in Airtable. */
+/** Create a new client in the dashboard's own store. */
 export async function createClient(fields: ClientInput): Promise<Client> {
   const res = await fetch('/api/clients', {
     method: 'POST',
@@ -74,7 +74,7 @@ export async function createClient(fields: ClientInput): Promise<Client> {
   return res.json() as Promise<Client>
 }
 
-/** Update an existing client in Airtable. */
+/** Update an existing client in the dashboard's own store. */
 export async function updateClient(id: string, fields: ClientInput): Promise<Client> {
   const res = await fetch(`/api/clients/${id}`, {
     method: 'PATCH',
@@ -85,8 +85,19 @@ export async function updateClient(id: string, fields: ClientInput): Promise<Cli
   return res.json() as Promise<Client>
 }
 
-/** Delete a client from Airtable. */
+/** Delete a client from the dashboard's own store (Airtable is not affected). */
 export async function deleteClient(id: string): Promise<void> {
   const res = await fetch(`/api/clients/${id}`, { method: 'DELETE' })
   if (!res.ok) throw new Error(await errorMessage(res))
+}
+
+/**
+ * Re-import a fresh copy from Airtable, replacing the dashboard's current
+ * clients. Read-only against Airtable. Returns how many were imported.
+ */
+export async function importFromAirtable(): Promise<number> {
+  const res = await fetch('/api/import-airtable', { method: 'POST' })
+  if (!res.ok) throw new Error(await errorMessage(res))
+  const body = (await res.json()) as { imported: number }
+  return body.imported
 }

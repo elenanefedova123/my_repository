@@ -2,25 +2,33 @@
 // The backend server.
 //
 // Jobs:
-//   1. Expose the /api/clients endpoints (read / create / update / delete).
-//      The Airtable token stays here on the server, never in the browser.
-//   2. In production, serve the built dashboard (the `dist` folder) so the
-//      whole thing runs from one place your team can open.
+//   1. Serve the dashboard's OWN client data (from server/store.js) and let
+//      it be added to / edited / deleted — independently of Airtable.
+//   2. Offer a read-only "import from Airtable" to (re)seed that data.
+//   3. In production, serve the built dashboard (the `dist` folder).
 // ---------------------------------------------------------------------------
 
 import 'dotenv/config'
 import express from 'express'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { getClients, createClient, updateClient, deleteClient } from './airtable.js'
+import {
+  isInitialized,
+  getAll,
+  replaceAll,
+  createOne,
+  updateOne,
+  deleteOne,
+} from './store.js'
+import { fetchFromAirtable, airtableConfigured } from './airtable.js'
+import { sampleClients } from './sampleClients.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const app = express()
 const PORT = process.env.PORT || 3001
 
-app.use(express.json()) // lets us read JSON bodies on POST/PATCH
+app.use(express.json())
 
-// Small wrapper so every route reports errors the same friendly way.
 function handle(fn) {
   return async (req, res) => {
     try {
@@ -32,27 +40,51 @@ function handle(fn) {
   }
 }
 
-// Read all clients
-app.get('/api/clients', handle(async () => await getClients()))
+// On first ever launch, fill the local store once — from Airtable if it's
+// configured, otherwise with sample data. After that, the local store is the
+// source of truth and Airtable is only touched via the Import button.
+async function ensureSeeded() {
+  if (await isInitialized()) return
+  if (airtableConfigured()) {
+    try {
+      const clients = await fetchFromAirtable()
+      await replaceAll(clients)
+      console.log(`Seeded local store with ${clients.length} clients imported from Airtable.`)
+      return
+    } catch (err) {
+      console.warn('Could not import from Airtable, using sample data instead:', err.message)
+    }
+  }
+  await replaceAll(sampleClients)
+  console.log('Seeded local store with sample data.')
+}
 
-// Create a new client
-app.post('/api/clients', handle(async (req) => await createClient(req.body?.fields || {})))
+// Read all clients (from the dashboard's own store)
+app.get('/api/clients', handle(async () => ({ source: 'local', clients: await getAll() })))
 
-// Update one client
-app.patch('/api/clients/:id', handle(async (req) => await updateClient(req.params.id, req.body?.fields || {})))
+// Create / update / delete — all local, Airtable is never modified
+app.post('/api/clients', handle(async (req) => await createOne(req.body?.fields || {})))
+app.patch('/api/clients/:id', handle(async (req) => await updateOne(req.params.id, req.body?.fields || {})))
+app.delete('/api/clients/:id', handle(async (req) => await deleteOne(req.params.id)))
 
-// Delete one client
-app.delete('/api/clients/:id', handle(async (req) => await deleteClient(req.params.id)))
+// Re-import a fresh copy from Airtable (read-only), replacing the local store
+app.post(
+  '/api/import-airtable',
+  handle(async () => {
+    const clients = await fetchFromAirtable()
+    await replaceAll(clients)
+    return { imported: clients.length, clients }
+  }),
+)
 
 // --- Serve the built frontend in production ---
 const distDir = path.join(__dirname, '..', 'dist')
 app.use(express.static(distDir))
-// Any non-API GET returns the app so client-side navigation works.
 app.get(/^(?!\/api).*/, (_req, res) => {
   res.sendFile(path.join(distDir, 'index.html'))
 })
 
+await ensureSeeded()
 app.listen(PORT, () => {
-  const configured = process.env.AIRTABLE_TOKEN ? 'Airtable' : 'sample data'
-  console.log(`API + dashboard running on http://localhost:${PORT} (using ${configured})`)
+  console.log(`API + dashboard running on http://localhost:${PORT}`)
 })

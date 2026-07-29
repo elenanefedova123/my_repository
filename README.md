@@ -64,27 +64,36 @@ Press `Ctrl + C` to stop.
 
 ---
 
-## Connecting the Clients tab to Airtable
+## How the Clients data works (independent from Airtable)
 
-The Clients tab shows sample clients until you provide your Airtable details.
-When you do, no code needs to change — you just fill in three values:
+The dashboard keeps its **own copy** of the clients, saved on the server in
+`server/data/clients.json`. Everything you do in the Clients tab — add, edit,
+delete — changes only that copy. **Airtable is never modified.**
 
-1. In Airtable, create a **Personal Access Token** with **read** access to your
-   base (<https://airtable.com/create/tokens>).
-2. Note your **Base ID** (starts with `app…`) and the exact **table name**.
-3. Copy `.env.example` to a new file named `.env` and paste your values in:
+Airtable is used **only to import** a starting copy:
+
+- The **very first time** the server starts, it fills its store once — from
+  Airtable if it's connected, otherwise with sample data.
+- The **⟳ Import from Airtable** button re-pulls a fresh copy at any time,
+  replacing the dashboard's current list. (This reads Airtable only.)
+
+To connect Airtable for importing:
+
+1. In Airtable, create a **Personal Access Token** with **read** access
+   (`data.records:read`) — read-only is enough (<https://airtable.com/create/tokens>).
+2. Note your **Base ID** (`app…`) and the **table name** (or table ID `tbl…`).
+3. Copy `.env.example` to `.env` and paste your values in:
    ```bash
    cp .env.example .env
    ```
-4. Restart `npm run dev`. The Clients tab now shows your real Airtable data.
+4. Restart `npm run dev`, then use **⟳ Import from Airtable** in the Clients tab.
 
-If your Airtable **column names** differ from the defaults (`Client`,
-`Account Manager`, `Status`, `Platform`, `Country`, `MRR`, `Apps`,
-`Last Contact`), open `server/airtable.js` and adjust the `FIELD_MAP` — only the
-names on the right-hand side.
+If your Airtable **column names** differ from the defaults, open
+`server/airtable.js` and adjust the `FIELD_MAP` — only the names on the right.
 
-> 🔒 The token is only ever read by the backend (`server/`), so it is never
-> exposed to your teammates' browsers.
+> 🔒 The token is only ever read by the backend (`server/`); it never reaches
+> the browser. And because the dashboard has its own copy, your live Airtable
+> data is safe from any edit or delete made here.
 
 ---
 
@@ -108,9 +117,10 @@ through a specific host when you pick one.
 
 ```
 server/
-  index.js          the backend: /api/clients + serves the built site
-  airtable.js       the Airtable call + column mapping (FIELD_MAP)
-  sampleClients.js  fallback data used until Airtable is connected
+  index.js          the backend: /api/clients (add/edit/delete) + import + site
+  store.js          the dashboard's own client data (server/data/clients.json)
+  airtable.js       READ-ONLY import from Airtable + column mapping (FIELD_MAP)
+  sampleClients.js  data used to seed the store on first run if Airtable is off
 src/
   App.tsx                  the top level: switches between tabs
   components/
