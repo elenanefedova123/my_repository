@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
-import { fetchClients, type Client } from '../data/clients'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { fetchClients, deleteClient, type Client } from '../data/clients'
+import ClientEditor from './ClientEditor'
 
 const MONEY = (n: number) => '$' + Math.round(n).toLocaleString('en-US')
 
-// Turn a status/tier value into a CSS class so known ones get a color.
 function badgeClass(value: string) {
   const v = value.toLowerCase()
   if (v.includes('active')) return 'status active'
@@ -13,7 +13,6 @@ function badgeClass(value: string) {
   return 'status neutral'
 }
 
-// The "Clients" page — your Airtable data lives here.
 export default function Clients() {
   const [clients, setClients] = useState<Client[]>([])
   const [source, setSource] = useState<'airtable' | 'sample'>('sample')
@@ -21,9 +20,14 @@ export default function Clients() {
   const [error, setError] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [tier, setTier] = useState('All')
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [editorOpen, setEditorOpen] = useState(false)
+  const [editorClient, setEditorClient] = useState<Client | null>(null) // null = new
+  const [busy, setBusy] = useState(false)
 
-  // Load the clients once when the page first appears.
-  useEffect(() => {
+  const load = useCallback(() => {
+    setLoading(true)
+    setError(null)
     fetchClients()
       .then((r) => {
         setClients(r.clients)
@@ -33,14 +37,34 @@ export default function Clients() {
       .finally(() => setLoading(false))
   }, [])
 
-  // Build the tier filter buttons from whatever tiers actually exist.
+  useEffect(() => {
+    load()
+  }, [load])
+
+  // Suggestions for the editor's dropdowns, built from existing values.
+  const suggestions = useMemo(() => {
+    const collect = (key: keyof Client) => {
+      const set = new Set<string>()
+      clients.forEach((c) => {
+        const v = c[key]
+        if (typeof v === 'string' && v) set.add(v)
+      })
+      return Array.from(set).sort()
+    }
+    return {
+      accountOwner: collect('accountOwner'),
+      priorityTier: collect('priorityTier'),
+      communicationStatus: collect('communicationStatus'),
+      region: collect('region'),
+    } as Record<string, string[]>
+  }, [clients])
+
   const tiers = useMemo(() => {
     const set = new Set<string>()
     clients.forEach((c) => c.priorityTier && set.add(c.priorityTier))
     return ['All', ...Array.from(set).sort()]
   }, [clients])
 
-  // Apply the search box + tier filter.
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return clients.filter((c) => {
@@ -57,10 +81,59 @@ export default function Clients() {
 
   const totalFee = filtered.reduce((s, c) => s + c.totalFeeMonthly, 0)
   const totalAdRev = filtered.reduce((s, c) => s + c.adRevenueMonthly, 0)
-  const sats = filtered
-    .map((c) => c.satisfactionRate)
-    .filter((v): v is number => v != null)
+  const sats = filtered.map((c) => c.satisfactionRate).filter((v): v is number => v != null)
   const avgSat = sats.length ? Math.round(sats.reduce((a, b) => a + b, 0) / sats.length) : null
+
+  // --- selection helpers ---
+  const allVisibleSelected = filtered.length > 0 && filtered.every((c) => selected.has(c.id))
+  function toggleOne(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev)
+      next.has(id) ? next.delete(id) : next.add(id)
+      return next
+    })
+  }
+  function toggleAll() {
+    setSelected((prev) => {
+      if (filtered.every((c) => prev.has(c.id))) return new Set()
+      return new Set(filtered.map((c) => c.id))
+    })
+  }
+
+  // --- actions ---
+  function openAdd() {
+    setEditorClient(null)
+    setEditorOpen(true)
+  }
+  function openEdit(c: Client) {
+    setEditorClient(c)
+    setEditorOpen(true)
+  }
+  function onSaved() {
+    setEditorOpen(false)
+    load()
+  }
+
+  async function deleteSelected() {
+    const ids = [...selected]
+    if (ids.length === 0) return
+    const ok = window.confirm(
+      `Delete ${ids.length} client${ids.length > 1 ? 's' : ''}? This removes ` +
+        `${ids.length > 1 ? 'them' : 'it'} from Airtable and cannot be undone.`,
+    )
+    if (!ok) return
+    setBusy(true)
+    setError(null)
+    try {
+      for (const id of ids) await deleteClient(id)
+      setSelected(new Set())
+      load()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <div className="page">
@@ -73,30 +146,32 @@ export default function Clients() {
               : `Sample data · ${clients.length} records`}
           </p>
         </div>
-        <span className={source === 'airtable' ? 'pill live' : 'pill sample'}>
-          {source === 'airtable' ? '● Airtable' : '● Sample data'}
-        </span>
+        <div className="head-actions">
+          <span className={source === 'airtable' ? 'pill live' : 'pill sample'}>
+            {source === 'airtable' ? '● Airtable' : '● Sample data'}
+          </span>
+          <button className="btn btn-primary" onClick={openAdd}>
+            + Add client
+          </button>
+        </div>
       </header>
 
-      {/* Error banner — shows the real reason if Airtable fails */}
       {error && (
         <div className="error-box">
-          <strong>Couldn't load your clients.</strong>
+          <strong>Something went wrong.</strong>
           <div>{error}</div>
           <div className="muted">
-            Fix the value in your <code>.env</code> file, then stop the app
-            (Ctrl + C) and run <code>npm run dev</code> again.
+            If this mentions a scope or 403, add the <code>data.records:write</code>{' '}
+            scope to your Airtable token, then try again.
           </div>
         </div>
       )}
 
-      {/* Connected but no rows came back */}
       {!error && !loading && source === 'airtable' && clients.length === 0 && (
         <div className="error-box warn">
           <strong>Connected to Airtable, but the table is empty.</strong>
           <div className="muted">
-            Double-check <code>AIRTABLE_TABLE</code> in <code>.env</code> matches
-            your table name exactly.
+            Check <code>AIRTABLE_TABLE</code> in <code>.env</code>, or add a client with the button above.
           </div>
         </div>
       )}
@@ -142,6 +217,19 @@ export default function Clients() {
         </div>
       </div>
 
+      {/* Bulk action bar (appears when rows are selected) */}
+      {selected.size > 0 && (
+        <div className="action-bar">
+          <span>{selected.size} selected</span>
+          <button className="btn btn-danger" onClick={deleteSelected} disabled={busy}>
+            {busy ? 'Deleting…' : `Delete selected`}
+          </button>
+          <button className="btn" onClick={() => setSelected(new Set())} disabled={busy}>
+            Clear
+          </button>
+        </div>
+      )}
+
       {/* Clients table */}
       <section className="card">
         {loading ? (
@@ -153,6 +241,9 @@ export default function Clients() {
             <table>
               <thead>
                 <tr>
+                  <th className="check">
+                    <input type="checkbox" checked={allVisibleSelected} onChange={toggleAll} />
+                  </th>
                   <th>Client</th>
                   <th>Account owner</th>
                   <th>Tier</th>
@@ -162,19 +253,25 @@ export default function Clients() {
                   <th className="num">Ad rev. / mo</th>
                   <th className="num">Days since contact</th>
                   <th>Last contacted</th>
+                  <th></th>
                 </tr>
               </thead>
               <tbody>
                 {filtered.map((c) => (
-                  <tr key={c.id}>
+                  <tr key={c.id} className={selected.has(c.id) ? 'row-selected' : ''}>
+                    <td className="check">
+                      <input
+                        type="checkbox"
+                        checked={selected.has(c.id)}
+                        onChange={() => toggleOne(c.id)}
+                      />
+                    </td>
                     <td>{c.name}</td>
                     <td>{c.accountOwner || '—'}</td>
                     <td>{c.priorityTier ? <span className="status neutral">{c.priorityTier}</span> : '—'}</td>
                     <td>
                       {c.communicationStatus ? (
-                        <span className={badgeClass(c.communicationStatus)}>
-                          {c.communicationStatus}
-                        </span>
+                        <span className={badgeClass(c.communicationStatus)}>{c.communicationStatus}</span>
                       ) : (
                         '—'
                       )}
@@ -192,6 +289,11 @@ export default function Clients() {
                       )}
                     </td>
                     <td>{c.lastContacted || '—'}</td>
+                    <td>
+                      <button className="btn btn-sm" onClick={() => openEdit(c)}>
+                        Edit
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -199,6 +301,15 @@ export default function Clients() {
           </div>
         )}
       </section>
+
+      {editorOpen && (
+        <ClientEditor
+          client={editorClient}
+          suggestions={suggestions}
+          onClose={() => setEditorOpen(false)}
+          onSaved={onSaved}
+        />
+      )}
     </div>
   )
 }

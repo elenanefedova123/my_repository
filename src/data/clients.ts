@@ -5,8 +5,8 @@
 // token to your teammates). Instead it calls our own backend at /api/clients,
 // and the backend talks to Airtable using a token kept safely on the server.
 //
-// The fields below match your real Airtable "Clients" table. The column-name
-// mapping lives in server/airtable.js (FIELD_MAP).
+// The fields below match the real Airtable "Clients" table. The column-name
+// mapping lives in server/airtable.js (FIELD_MAP / WRITABLE_MAP).
 // ---------------------------------------------------------------------------
 
 export type Client = {
@@ -26,27 +26,67 @@ export type Client = {
   nextAction: string // Next Action / Follow-Up
 }
 
+// Fields the dashboard is allowed to send when creating/updating a client.
+export type ClientInput = Partial<Pick<
+  Client,
+  | 'name'
+  | 'accountOwner'
+  | 'priorityTier'
+  | 'communicationStatus'
+  | 'region'
+  | 'totalFeeMonthly'
+  | 'mainContact'
+  | 'lastContacted'
+  | 'nextAction'
+>>
+
 export type ClientsResponse = {
   source: 'airtable' | 'sample'
   clients: Client[]
 }
 
-/**
- * Loads the clients shown in the Clients tab from our backend.
- * The backend returns real Airtable data when configured, or sample data
- * until then. Throws with a readable message if the backend reports a problem.
- */
+// Pull the human-readable error message out of a failed response.
+async function errorMessage(res: Response): Promise<string> {
+  try {
+    const body = await res.json()
+    if (body?.error) return body.error
+  } catch {
+    // not JSON — fall through
+  }
+  return `The server returned an error (status ${res.status}).`
+}
+
+/** Load all clients (real Airtable data when configured, else sample data). */
 export async function fetchClients(): Promise<ClientsResponse> {
   const res = await fetch('/api/clients')
-  if (!res.ok) {
-    let msg = `The server returned an error (status ${res.status}).`
-    try {
-      const body = await res.json()
-      if (body?.error) msg = body.error
-    } catch {
-      // response wasn't JSON; keep the generic message
-    }
-    throw new Error(msg)
-  }
+  if (!res.ok) throw new Error(await errorMessage(res))
   return res.json() as Promise<ClientsResponse>
+}
+
+/** Create a new client in Airtable. */
+export async function createClient(fields: ClientInput): Promise<Client> {
+  const res = await fetch('/api/clients', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields }),
+  })
+  if (!res.ok) throw new Error(await errorMessage(res))
+  return res.json() as Promise<Client>
+}
+
+/** Update an existing client in Airtable. */
+export async function updateClient(id: string, fields: ClientInput): Promise<Client> {
+  const res = await fetch(`/api/clients/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ fields }),
+  })
+  if (!res.ok) throw new Error(await errorMessage(res))
+  return res.json() as Promise<Client>
+}
+
+/** Delete a client from Airtable. */
+export async function deleteClient(id: string): Promise<void> {
+  const res = await fetch(`/api/clients/${id}`, { method: 'DELETE' })
+  if (!res.ok) throw new Error(await errorMessage(res))
 }
