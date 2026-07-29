@@ -8,5 +8,10 @@ export default defineConfig({
   server: {
     port: 5173,
     open: true, // automatically open the browser when you run `npm run dev`
+    // Send any request starting with /api to the backend server (port 3001)
+    // so the Clients tab can fetch data during development.
+    proxy: {
+      '/api': 'http://localhost:3001',
+    },
   },
 })

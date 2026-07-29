@@ -4,21 +4,24 @@ A starter version of a monetization dashboard, inspired by the Appodeal
 mediation console, with two tabs:
 
 - **Mediation Overview** — KPIs, revenue trend, revenue by network / ad format, top apps.
-- **Clients** — your client list (built to be filled from **Airtable**).
+- **Clients** — your client list, loaded from **Airtable** (via a secure backend).
 
-Everything currently shows **sample data** so you can see it working before
-we connect anything real.
+Until Airtable is connected, both tabs show **sample data** so you can see
+everything working right away.
 
 ---
 
 ## What this is, in plain language
 
-This is a small **website that runs on your own computer**. It's built with
-three standard tools:
+The project has two parts:
 
-- **React** — the toolkit that draws the pages and tabs.
-- **TypeScript** — JavaScript with a spell-checker; it catches mistakes early.
-- **Vite** — a helper that runs the site locally and reloads it as you edit.
+- A **frontend** — the website you see (the tabs, charts, tables). Built with
+  **React** + **TypeScript**, run locally by a helper called **Vite**.
+- A **backend** — a tiny server that keeps your Airtable token secret and hands
+  the client list to the frontend. Built with **Express**.
+
+The backend matters because you plan to **share this with your team**: the
+Airtable token lives only on the server, never in anyone's browser.
 
 You do **not** need to understand the code to run it. Follow the steps below.
 
@@ -43,14 +46,11 @@ git clone https://github.com/elenanefedova123/my_repository.git
 cd my_repository
 ```
 
-## Step 3 — Install the project's building blocks (one time)
+## Step 3 — Install the building blocks (one time)
 
 ```bash
 npm install
 ```
-
-This reads `package.json` and downloads everything the project needs into a
-`node_modules` folder. It can take a minute.
 
 ## Step 4 — Run the dashboard
 
@@ -58,32 +58,59 @@ This reads `package.json` and downloads everything the project needs into a
 npm run dev
 ```
 
-Your browser opens at <http://localhost:5173> showing the dashboard. Leave the
-terminal running. Edit any file and the page updates instantly. Press
-`Ctrl + C` in the terminal to stop it.
+This starts **both** the backend and the frontend together. Your browser opens
+at <http://localhost:5173>. Leave the terminal running; edits reload instantly.
+Press `Ctrl + C` to stop.
 
 ---
 
 ## Connecting the Clients tab to Airtable
 
-The Clients tab currently shows sample clients. To load your real Airtable
-records:
+The Clients tab shows sample clients until you provide your Airtable details.
+When you do, no code needs to change — you just fill in three values:
 
-1. In Airtable, create a **Personal Access Token** with read access to your base.
-2. Find your **Base ID** (starts with `app…`) and the **table name** (e.g. `Clients`).
-3. Copy `.env.example` to a new file named `.env` and paste your values in.
-4. Open `src/data/clients.ts` and follow the commented instructions at the
-   bottom to switch `fetchClients()` from sample data to the real Airtable call.
+1. In Airtable, create a **Personal Access Token** with **read** access to your
+   base (<https://airtable.com/create/tokens>).
+2. Note your **Base ID** (starts with `app…`) and the exact **table name**.
+3. Copy `.env.example` to a new file named `.env` and paste your values in:
+   ```bash
+   cp .env.example .env
+   ```
+4. Restart `npm run dev`. The Clients tab now shows your real Airtable data.
 
-> ⚠️ For a private prototype on your own machine this is fine. Before sharing
-> the dashboard with other people, the Airtable token must be moved to a small
-> backend so it stays secret — ask and I'll set that up.
+If your Airtable **column names** differ from the defaults (`Client`,
+`Account Manager`, `Status`, `Platform`, `Country`, `MRR`, `Apps`,
+`Last Contact`), open `server/airtable.js` and adjust the `FIELD_MAP` — only the
+names on the right-hand side.
+
+> 🔒 The token is only ever read by the backend (`server/`), so it is never
+> exposed to your teammates' browsers.
+
+---
+
+## Sharing it with your team (deploying)
+
+When you're ready to put it online:
+
+```bash
+npm run build     # bundles the frontend into the `dist` folder
+npm start         # runs the backend, which also serves the built frontend
+```
+
+`npm start` runs everything on one port (default `3001`). Host that single
+Node server anywhere (Render, Railway, Fly.io, an internal VM…), set the same
+`AIRTABLE_*` environment variables there, and share the URL. I can walk you
+through a specific host when you pick one.
 
 ---
 
 ## Where things live
 
 ```
+server/
+  index.js          the backend: /api/clients + serves the built site
+  airtable.js       the Airtable call + column mapping (FIELD_MAP)
+  sampleClients.js  fallback data used until Airtable is connected
 src/
   App.tsx                  the top level: switches between tabs
   components/
@@ -94,9 +121,6 @@ src/
     Charts.tsx             the line and bar charts
   data/
     mediation.ts           sample metrics (swap for the Appodeal API later)
-    clients.ts             client data + the Airtable how-to
+    clients.ts             fetches clients from the backend
   styles.css               all the colors and layout
 ```
-
-To change the sample numbers, edit the files in `src/data/`. To change how a
-page looks, edit its file in `src/components/`.
