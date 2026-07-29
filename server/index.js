@@ -25,7 +25,8 @@ app.get('/api/clients', async (_req, res) => {
     res.json({ source, clients })
   } catch (err) {
     console.error('Failed to load clients:', err)
-    res.status(502).json({ error: 'Could not load clients from Airtable.' })
+    // Pass the real reason back so the Clients tab can show it.
+    res.status(502).json({ error: String(err?.message || err) })
   }
 })
 
